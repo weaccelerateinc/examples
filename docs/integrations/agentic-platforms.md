@@ -1,10 +1,10 @@
 ---
-description: Add Accelerate as a payment option in your agent platform, using the SDK, HTTP API, or MCP tools.
+description: Add Accelerate as a payment option in your agent platform, using the Agent SDK or the HTTP API.
 ---
 
 # Agentic platforms
 
-Accelerate agent wallets are pre-filled with up-to-date card details and address information for ~90% of US shoppers. Add Accelerate as a payment option in your agent platform with the Agent SDK, the HTTP API, or MCP tools.
+Accelerate agent wallets are pre-filled with up-to-date card details and address information for ~90% of US shoppers. Add Accelerate as a payment option in your agent platform with the Agent SDK or the HTTP API.
 
 Accelerate connects to the agent framework, browser provider, and customer messaging channel that your platform already uses:
 
@@ -24,7 +24,7 @@ Your platform is the Accelerate integration customer and receives a **Merchant I
 
 Sandbox and Production select Accelerate's wallet data, credentials, verification, and fill backend. The merchant's existing payment processor still handles the charge. Choosing an Accelerate environment does not change that processor.
 
-| Environment | Managed checkout service (`ACCELERATE_BASE_URL`) | Wallet MCP and add-card origin |
+| Environment | Managed checkout service (`ACCELERATE_BASE_URL`) | Add-card origin |
 | --- | --- | --- |
 | Sandbox | `https://accelerate-agent-sdk.vercel.app` | `https://accelerate-wallet-mcp.vercel.app` |
 | Production | `https://accelerate-agent-sdk-prd.politemushroom-4a4cad1b.eastus2.azurecontainerapps.io` | `https://accelerate-wallet-mcp-prd.politemushroom-4a4cad1b.eastus2.azurecontainerapps.io` |
@@ -59,9 +59,8 @@ Card entry stays in Accelerate's secure fields. See [Adding a new card](adding-a
 | --- | --- | --- |
 | **Agent SDK** | Your backend uses Node.js. You want packaged browser, ownership, private messaging, and checkout adapters. | [Install the SDK](#3-install-the-sdk). |
 | **HTTP API** | Your backend uses another language, or you want to implement the checkout lifecycle yourself. | [HTTP API](#http-api-integrate-without-the-sdk). You must implement the same ownership, private messaging, review, and cleanup contracts. |
-| **MCP tools** | Your agent runtime calls tools through MCP. | Register the SDK's checkout tools on your authenticated MCP server. See [MCP tools](#mcp-tools). |
 
-MCP controls how the agent calls checkout actions. It does not replace backend authentication or the private customer channel.
+With the SDK, your backend registers Accelerate's checkout tools with your agent's tool registry. See [Agent tools](#agent-tools). The tools control how the agent calls checkout actions. They do not replace backend authentication or the private customer channel.
 
 ## 3. Install the SDK
 
@@ -144,7 +143,7 @@ const connection = await accelerate.connection.check();
 
 You can also run `npx --no-install accelerate-agent doctor`. These checks verify the API credentials only. They do not test the browser, private messaging, or payment.
 
-Compose the partner integration on your authenticated MCP server:
+Compose the partner integration on your authenticated backend. `toolRegistry` is your agent framework's tool registry: any object with `registerTool(name, definition, handler)`.
 
 ```js
 import { AccelerateClient } from '@weaccelerateinc/agent-sdk';
@@ -158,7 +157,7 @@ const persistence = createPostgresCheckoutPersistence({
 });
 // Run once during deployment, not per request: await persistence.initialize();
 
-const integration = registerPartnerCheckoutTools(yourAuthenticatedMcpServer, {
+const integration = registerPartnerCheckoutTools(toolRegistry, {
   client: AccelerateClient.fromEnv(),
   privateChat: AcceleratePrivateChatClient.fromEnv(),
   persistence,
@@ -199,7 +198,7 @@ For exact option and callback types, see `partner.d.ts` and `private-ingress.d.t
 6. **Send the private review.** The customer receives the masked payment form and the final amount together. The customer has five minutes from the confirmed sent receipt to reply yes or no. A filled form is not an approval.
 7. **The customer's agent clicks.** After the customer approves, the agent calls `accelerate_checkout_submit`. The SDK checks readiness, arms the approved revision, calls your `performFinalClick` once, and records the outcome. Fill-only tests cancel after the review. Ordinary browser access stays blocked until cleanup is confirmed.
 
-These steps are the same for the SDK, HTTP API, and MCP tools. For the private steps in detail, see [Private CVV and credential delivery](agentic-platforms-private-payments.md) and [Private messaging](private-messaging.md).
+These steps are the same for the SDK and the HTTP API. For the private steps in detail, see [Private CVV and credential delivery](agentic-platforms-private-payments.md) and [Private messaging](private-messaging.md).
 
 ### Wallet phone correction
 
@@ -392,7 +391,7 @@ await accelerate.checkouts.reconcile(checkoutId, {
 });
 ```
 
-This is `POST /v1/checkouts/{id}/reconcile`. It is a backend call. There is no MCP tool for it. Never take this input from a model.
+This is `POST /v1/checkouts/{id}/reconcile`. It is a backend call. There is no agent tool for it. Never take this input from a model.
 
 - `order_reference` and `amount_cents` are required for `confirmed`. A `confirmed` amount must equal the approved quote.
 - `source` is always required. Use a short lowercase label. Do not put an order number in it, because status returns it.
@@ -400,9 +399,9 @@ This is `POST /v1/checkouts/{id}/reconcile`. It is a backend call. There is no M
 - `payment_confirmed` stays `false`. The result is your statement, not Accelerate's proof.
 - Checkout records are deleted 24 hours after creation. Keep your own record.
 
-## MCP tools
+## Agent tools
 
-Use `registerPartnerCheckoutTools` from `@weaccelerateinc/agent-sdk/partner` on your authenticated MCP server, as shown in [Connect your backend](#5-connect-your-backend). The generated starter has a complete example.
+Use `registerPartnerCheckoutTools` from `@weaccelerateinc/agent-sdk/partner` with your agent's tool registry on your authenticated backend, as shown in [Connect your backend](#5-connect-your-backend). The generated starter has a complete example.
 
 The agent sees these tools:
 
@@ -434,8 +433,6 @@ filled page, replace an uncertain checkout, or retry fill or submit.
 ```
 
 Instructions guide the agent. Your backend authorization and durable restrictions enforce the sequence.
-
-The dashboard also shows the wallet MCP endpoint, `https://accelerate-wallet-mcp.vercel.app/api/mcp`. That endpoint is a separate wallet interface. It does not provide the checkout tools above or the final-click flow. Do not use it in place of the partner SDK.
 
 ## 7. Test in sandbox
 
